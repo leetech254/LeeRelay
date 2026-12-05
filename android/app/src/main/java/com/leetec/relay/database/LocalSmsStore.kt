@@ -10,6 +10,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+data class QueuedSms(val id: String, val recipient: String, val body: String, val order: Int)
+
 /** Local-only SMS history and status store. No account, API key, or network is required. */
 class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
     context.applicationContext, DB_NAME, null, DB_VERSION
@@ -29,15 +31,27 @@ class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
                 received_at INTEGER,
                 failed_at INTEGER,
                 error_code TEXT,
-                error_message TEXT
+                error_message TEXT,
+                batch_id TEXT,
+                queue_order INTEGER
             )
         """.trimIndent())
         db.execSQL("CREATE INDEX messages_requested_at ON messages(requested_at DESC)")
         db.execSQL("CREATE INDEX messages_direction ON messages(direction)")
+        db.execSQL("CREATE INDEX messages_batch_queue ON messages(batch_id, status, queue_order)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) db.execSQL("ALTER TABLE messages ADD COLUMN error_message TEXT")
+        if (oldVersion < 2) {
+            listOf(
+                "ALTER TABLE messages ADD COLUMN error_message TEXT",
+                "ALTER TABLE messages ADD COLUMN batch_id TEXT",
+                "ALTER TABLE messages ADD COLUMN queue_order INTEGER"
+            ).forEach { statement ->
+                try { db.execSQL(statement) } catch (_: Exception) { /* column already exists */ }
+            }
+            try { db.execSQL("CREATE INDEX messages_batch_queue ON messages(batch_id, status, queue_order)") } catch (_: Exception) { }
+        }
     }
 
     @Synchronized
@@ -48,6 +62,76 @@ class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
             put("body", body); put("status", "QUEUED"); put("requested_at", now)
         }, SQLiteDatabase.CONFLICT_IGNORE)
         return id
+    }
+
+    @Synchronized
+    fun insertOutgoingBatch(recipients: List<String>, body: String, batchId: String): Int {
+        if (recipients.isEmpty()) return 0
+        val db = writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            recipients.forEachIndexed { index, recipient ->
+                val values = ContentValues().apply {
+                    put("id", UUID.randomUUID().toString())
+                    put("direction", "sent")
+                    put("recipient", recipient)
+                    put("body", body)
+                    put("status", "QUEUED")
+                    put("requested_at", System.currentTimeMillis())
+                    put("batch_id", batchId)
+                    put("queue_order", index)
+                }
+                if (db.insert(TABLE, null, values) != -1L) inserted++
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return inserted
+    }
+
+    @Synchronized
+    fun queuedBatch(batchId: String, limit: Int = 200): List<QueuedSms> {
+        val result = ArrayList<QueuedSms>()
+        readableDatabase.query(
+            TABLE, arrayOf("id", "recipient", "body", "queue_order"),
+            "batch_id = ? AND status = 'QUEUED'", arrayOf(batchId), null, null,
+            "queue_order ASC", limit.toString()
+        ).use { c ->
+            while (c.moveToNext()) {
+                result += QueuedSms(c.getString(0), c.getString(1), c.getString(2), c.getInt(3))
+            }
+        }
+        return result
+    }
+
+    @Synchronized
+    fun markSending(id: String): Boolean = writableDatabase.update(
+        TABLE, ContentValues().apply { put("status", "SENDING") },
+        "id = ? AND status = 'QUEUED'", arrayOf(id)
+    ) > 0
+
+    @Synchronized
+    fun resetSendingBatch(batchId: String) {
+        writableDatabase.update(
+            TABLE, ContentValues().apply { put("status", "QUEUED") },
+            "batch_id = ? AND status = 'SENDING'", arrayOf(batchId)
+        )
+    }
+
+    @Synchronized
+    fun failQueuedBatch(batchId: String, reason: String) {
+        writableDatabase.update(
+            TABLE,
+            ContentValues().apply {
+                put("status", "FAILED")
+                put("error_message", reason)
+                put("failed_at", System.currentTimeMillis())
+            },
+            "batch_id = ? AND status IN ('QUEUED', 'SENDING')",
+            arrayOf(batchId)
+        )
     }
 
     @Synchronized
@@ -162,7 +246,7 @@ class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "textbee_local_sms.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val TABLE = "messages"
         @Volatile private var instance: LocalSmsStore? = null
         fun get(context: Context): LocalSmsStore = instance ?: synchronized(this) {

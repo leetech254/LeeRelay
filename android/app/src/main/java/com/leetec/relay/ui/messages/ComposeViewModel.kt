@@ -6,18 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.leetec.relay.AppConstants
 import com.leetec.relay.database.LocalSmsStore
 import com.leetec.relay.helpers.PreferredSim
-import com.leetec.relay.helpers.RateLimitGuard
-import com.leetec.relay.helpers.SMSHelper
-import com.leetec.relay.helpers.SimLookup
-import com.leetec.relay.helpers.SimReport
+import com.leetec.relay.workers.LocalBulkSendWorker
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 private fun normalizeRecipient(value: String): String = value.trim()
     .replace(Regex("[\\s().-]"), "")
@@ -80,7 +77,17 @@ class ComposeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearError() { _state.update { it.copy(sendError = null, upgradeUrl = null) } }
-    fun clearSuccess() { _state.update { it.copy(sendSuccess = false, message = "") } }
+    fun clearSuccess() {
+        _state.update {
+            it.copy(
+                sendSuccess = false,
+                isSending = false,
+                recipients = emptyList(),
+                invalidRecipients = emptyList(),
+                message = ""
+            )
+        }
+    }
 
     fun sendSms() {
         val current = _state.value
@@ -93,74 +100,35 @@ class ComposeViewModel(app: Application) : AndroidViewModel(app) {
             current.message.length > 10000 -> return showError("Message is too long for local SMS sending.")
             current.isSending -> return
         }
+        _state.update { it.copy(isSending = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            _state.update {
-                it.copy(
-                    isSending = true,
-                    sendTotal = current.recipients.size,
-                    sendCompleted = 0,
-                    sendFailed = 0,
-                    sendError = null,
-                    sendSuccess = false
+            try {
+                val batchId = UUID.randomUUID().toString()
+                val preferredSlot = PreferredSim.slot(context)
+                val delaySeconds = context.getSharedPreferences("PREF", 0)
+                    .getInt(AppConstants.SHARED_PREFS_SMS_SEND_DELAY_SECONDS_KEY, AppConstants.DEFAULT_SMS_SEND_DELAY_SECONDS)
+                    .coerceIn(1, 3600)
+                val inserted = LocalSmsStore.get(context).insertOutgoingBatch(
+                    current.recipients, current.message, batchId
                 )
-            }
-            val store = LocalSmsStore.get(context)
-            val preferredSlot = PreferredSim.slot(context)
-            val preferredSubscriptionId = if (preferredSlot != PreferredSim.NONE) {
-                SimLookup.activeSubscriptionIdForSlot(context, preferredSlot)
-            } else null
-            val delaySeconds = context.getSharedPreferences("PREF", 0)
-                .getInt(AppConstants.SHARED_PREFS_SMS_SEND_DELAY_SECONDS_KEY, AppConstants.DEFAULT_SMS_SEND_DELAY_SECONDS)
-                .coerceIn(1, 3600)
-            val delayMs = delaySeconds * 1000L
-            var queued = 0
-            var failed = 0
-            val failureReasons = mutableListOf<String>()
-            current.recipients.forEachIndexed { index, recipient ->
-                RateLimitGuard.awaitIfNeeded(context)
-                val smsId = store.insertOutgoing(recipient, current.message)
-                try {
-                    if (preferredSlot != PreferredSim.NONE && preferredSubscriptionId == null) {
-                        failed++
-                        store.updateStatus(
-                            smsId, "FAILED", failedAt = System.currentTimeMillis(),
-                            errorCode = SimReport.ERROR_SIM_SLOT_EMPTY,
-                            errorMessage = "Selected SIM ${preferredSlot + 1} is not active. Choose Default SIM or another active SIM in Settings."
-                        )
-                        failureReasons += store.errorMessage(smsId).orEmpty()
-                    } else if (preferredSubscriptionId != null && SMSHelper.sendSMSFromSpecificSim(
-                            recipient, current.message, preferredSubscriptionId, smsId, "local-$smsId", context
-                        )) {
-                        queued++
-                    } else if (preferredSlot == PreferredSim.NONE && SMSHelper.sendSMS(
-                            recipient, current.message, smsId, "local-$smsId", context
-                        )) {
-                        queued++
-                    } else {
-                        failed++
-                        failureReasons += store.errorMessage(smsId) ?: "Android could not queue this SMS"
-                    }
-                } catch (e: Exception) {
-                    failed++
-                    failureReasons += e.message ?: "Local SMS error"
-                    store.updateStatus(smsId, "FAILED", failedAt = System.currentTimeMillis(), errorCode = "LOCAL_SEND_ERROR", errorMessage = e.message ?: "Local SMS error")
-                }
+                LocalBulkSendWorker.enqueue(context, batchId, preferredSlot, delaySeconds * 1000L)
                 withContext(Dispatchers.Main.immediate) {
-                    _state.update { it.copy(sendCompleted = index + 1, sendFailed = failed) }
+                    _state.update {
+                        it.copy(
+                            isSending = true,
+                            sendTotal = inserted,
+                            sendCompleted = 0,
+                            sendFailed = 0,
+                            sendSuccess = inserted > 0,
+                            sendError = null
+                        )
+                    }
                 }
-                if (index < current.recipients.lastIndex) delay(delayMs)
-            }
-            withContext(Dispatchers.Main.immediate) {
-                _state.update {
-                    it.copy(
-                        isSending = false,
-                        sendSuccess = queued > 0 && failed == 0,
-                        sendError = when {
-                            failed == 0 -> null
-                            queued == 0 -> "No messages were queued. ${failureReasons.distinct().take(2).joinToString("; ")}"
-                            else -> "$queued queued, $failed failed. See Activity for individual status."
-                        }
-                    )
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main.immediate) {
+                    _state.update {
+                        it.copy(isSending = false, sendSuccess = false, sendError = "Could not start the local bulk queue: ${e.message ?: "unknown error"}")
+                    }
                 }
             }
         }
