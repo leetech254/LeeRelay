@@ -47,8 +47,11 @@ fun ComposeScreen(
         ).coerceIn(1, 3600)
     }
     var recipientInput by remember { mutableStateOf("") }
+    var showBulkWarning by remember { mutableStateOf(false) }
+    var dontShowBulkWarningAgain by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val preferences = remember { context.getSharedPreferences("PREF", 0) }
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -262,7 +265,15 @@ fun ComposeScreen(
             )
 
             Button(
-                onClick = { viewModel.sendSms() },
+                onClick = {
+                    val warningDismissed = preferences.getBoolean(PREF_BULK_WARNING_DISMISSED, false)
+                    if (state.recipients.size >= LARGE_BULK_WARNING_THRESHOLD && !warningDismissed) {
+                        dontShowBulkWarningAgain = false
+                        showBulkWarning = true
+                    } else {
+                        viewModel.sendSms()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.isSending &&
                           state.recipients.isNotEmpty() &&
@@ -288,7 +299,48 @@ fun ComposeScreen(
             }
         }
     }
+
+    if (showBulkWarning) {
+        AlertDialog(
+            onDismissRequest = { showBulkWarning = false },
+            title = { Text("Large SMS batch") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "You are about to send ${state.recipients.size} SMS messages. LeeRelay will pace them, track each recipient separately, and automatically pause when the SIM or carrier rate limit is reached."
+                    )
+                    Text(
+                        "Android may also show its own system confirmation for large SMS batches. LeeRelay cannot hide or override that required phone security prompt.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = dontShowBulkWarningAgain,
+                            onCheckedChange = { dontShowBulkWarningAgain = it }
+                        )
+                        Text("Don't show this LeeRelay warning again")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkWarning = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (dontShowBulkWarningAgain) {
+                        preferences.edit().putBoolean(PREF_BULK_WARNING_DISMISSED, true).apply()
+                    }
+                    showBulkWarning = false
+                    viewModel.sendSms()
+                }) { Text("Continue") }
+            }
+        )
+    }
 }
+
+private const val LARGE_BULK_WARNING_THRESHOLD = 50
+private const val PREF_BULK_WARNING_DISMISSED = "LEERELAY_BULK_WARNING_DISMISSED"
 
 /** Extracts phone-like cells from CSV, TSV, or plain-text lists without uploading the file. */
 private fun parseBulkRecipientFile(text: String): List<String> = text
