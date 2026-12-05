@@ -8,30 +8,25 @@ export default function AccountPage() {
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [message, setMessage] = useState('')
   const [account, setAccount] = useState<{ name: string; email: string } | null>(null)
-  const [keys, setKeys] = useState<Array<{ id: string; key_prefix: string; label: string; revoked_at: string | null }>>([])
 
   async function load() {
-    const response = await fetch('/api/account')
-    if (response.ok) { const data = await response.json(); setAccount(data.account); setKeys(data.apiKeys ?? []) }
+    const response = await fetch('/api/account', { cache: 'no-store', credentials: 'same-origin' })
+    if (response.ok) setAccount((await response.json()).account)
   }
   useEffect(() => { load() }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setMessage('')
-    const response = await fetch('/api/account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...form, action: mode }) })
-    const data = await response.json()
+    const response = await fetch('/api/account', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...form, action: mode }) })
+    const data = await response.json().catch(() => ({}))
     if (!response.ok) return setMessage(data.error ?? 'Something went wrong.')
-    setMessage(mode === 'register' ? 'Account created.' : 'Signed in.')
-    await load()
+    window.location.assign('/dashboard')
   }
 
-  async function logout() { await fetch('/api/account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) }); setAccount(null) }
-  async function createKey() {
-    const response = await fetch('/api/account', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'create_api_key', label: 'LeeRelay integration' }) })
-    const data = await response.json()
-    setMessage(response.ok ? `Copy this API key now: ${data.apiKey}` : (data.error ?? 'Could not create API key.'))
-    if (response.ok) await load()
+  async function logout() {
+    await fetch('/api/account', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) })
+    setAccount(null)
   }
 
-  return <main className='account-page shell'><Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link><div className='account-card'>{account ? <><p className='eyebrow'>ACCOUNT</p><h1>Hi, {account.name}.</h1><p className='lede'>Your website account is ready. The Android app remains local-first; this account does not replace the phone’s local SMS store.</p><div className='key-box'><strong>API integrations</strong><span>{keys.filter(key => !key.revoked_at).length} active key(s)</span><button className='button primary full' onClick={createKey}>Create API key</button>{keys.map(key => <small key={key.id}>{key.key_prefix}… · {key.revoked_at ? 'revoked' : key.label}</small>)}</div>{message && <p className='form-message'>{message}</p>}<button className='button secondary' onClick={logout}>Sign out</button></> : <><p className='eyebrow'>{mode === 'register' ? 'CREATE ACCOUNT' : 'SIGN IN'}</p><h1>{mode === 'register' ? 'Your LeeRelay account.' : 'Welcome back.'}</h1><form onSubmit={submit}>{mode === 'register' && <input placeholder='Name' value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />}<input type='email' placeholder='Email' value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /><input type='password' placeholder='Password · 8 characters minimum' value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /><button className='button primary full'>{mode === 'register' ? 'Create account' : 'Sign in'}</button></form>{message && <p className='form-message'>{message}</p>}<button className='switch' onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setMessage('') }}>{mode === 'register' ? 'Already have an account? Sign in' : 'Need an account? Create one'}</button></>}</div></main>
+  return <main className='account-page shell'><Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link><div className='account-card'>{account ? <><p className='eyebrow'>ACCOUNT READY</p><h1>Welcome back, {account.name}.</h1><p className='lede'>Your account is connected to Turso. Manage API keys, Android devices, queues, and message history from the relay dashboard.</p><Link className='button primary full' href='/dashboard'>Open relay dashboard</Link><button className='button secondary' onClick={logout}>Sign out</button></> : <><p className='eyebrow'>{mode === 'register' ? 'CREATE ACCOUNT' : 'SIGN IN'}</p><h1>{mode === 'register' ? 'Your LeeRelay account.' : 'Welcome back.'}</h1><p className='lede'>{mode === 'register' ? 'Create your account, then go straight to the relay dashboard.' : 'Sign in and continue directly to your relay dashboard.'}</p><form onSubmit={submit}>{mode === 'register' && <input placeholder='Name' value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />}<input type='email' placeholder='Email' value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} /><input type='password' placeholder='Password · 8 characters minimum' value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} /><button className='button primary full'>{mode === 'register' ? 'Create account' : 'Sign in'}</button></form>{message && <p className='form-message error'>{message}</p>}<button className='switch' onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setMessage('') }}>{mode === 'register' ? 'Already have an account? Sign in' : 'Need an account? Create one'}</button></>}</div></main>
 }
