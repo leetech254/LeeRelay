@@ -8,6 +8,8 @@ The server stores website accounts, password hashes, sessions, API-key hashes an
 
 The Android SMS gateway remains phone-local. SMS queue, history, SIM selection, pacing, and direct SmsManager sending do not require this website. The API routes here manage account and integration metadata; they do not falsely claim to send SMS without a connected transport.
 
+The signed-in web console at `/dashboard` adds a durable web queue, CSV recipient import, message history, and device/SIM records. `POST /api/messages` stores one or many recipients as `QUEUED`; `GET /api/messages` returns the latest 250 records; `GET/POST /api/devices` manages the phone transport records. A real Android transport must report callbacks before the website can truthfully show SENT or DELIVERED.
+
 ## Environment variables
 
 Set these in Vercel Project Settings → Environment Variables for Production and Preview as appropriate:

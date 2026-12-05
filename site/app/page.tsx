@@ -9,7 +9,7 @@ export default function Home() {
   return <main>
     <nav className='nav shell'>
       <Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link>
-      <div className='nav-links'><a href='#features'>Features</a><a href='#install'>Install</a><Link href='/account'>Account</Link></div>
+      <div className='nav-links'><a href='#features'>Features</a><a href='#install'>Install</a><Link href='/docs'>Docs</Link><Link href='/account'>Account</Link></div>
     </nav>
     <section className='hero shell'>
       <div className='hero-copy'>
@@ -32,7 +32,7 @@ export default function Home() {
       <Feature icon={<BatteryCharging />} title='Built to keep working' text='WorkManager continues queued sending after you leave Compose. Exempt a dedicated phone from aggressive battery optimization.' />
     </div></section>
     <section id='install' className='download shell'><div><p className='eyebrow'>LATEST RELEASE</p><h2>Put LeeRelay on a phone in minutes.</h2><p>Download the APK, enable installation from your chosen source, grant SMS permissions, choose a SIM, and send a test message.</p></div><div className='download-panel'><div className='version'>LeeRelay <strong>v{version}</strong></div><a className='button primary full' href={apkUrl}><Download size={18} /> Download APK</a><p className='checksum'>SHA-256<br /><code>{checksum}</code></p><a className='text-link' href='https://github.com/leetech254/LeeRelay/releases/tag/leerelay-v2.12.0'>Release notes <ArrowRight size={15} /></a></div></section>
-    <section className='faq shell'><div><p className='eyebrow'>GOOD TO KNOW</p><h2>Local means local.</h2></div><div className='faq-list'><p><strong>Does the website send my SMS?</strong><br />No. The website is for documentation and optional account/API metadata. Sending happens on your Android phone through its selected SIM.</p><p><strong>Can I close the compose screen?</strong><br />Yes. Once queued, WorkManager drains the local queue independently. Android battery restrictions can still delay background work.</p><p><strong>Where is the source?</strong><br /><a className='text-link' href='https://github.com/leetech254/LeeRelay'>Open the public LeeRelay repository <ArrowRight size={15} /></a></p></div></section>
+    <section className='faq shell'><div><p className='eyebrow'>GOOD TO KNOW</p><h2>Local means local.</h2></div><div className='faq-list'><p><strong>Does the website send my SMS?</strong><br />The website can queue and organize work in Turso. Carrier sending still happens on your connected Android phone through its selected SIM.</p><p><strong>Can I close the compose screen?</strong><br />Yes. Once queued, WorkManager drains the phone-local queue independently. Android battery restrictions can still delay background work.</p><p><strong>Want the full integration guide?</strong><br /><Link className='text-link' href='/docs'>Read the LeeRelay API and webhook docs <ArrowRight size={15} /></Link></p></div></section>
     <footer className='footer shell'><span className='brand'><span className='brand-mark small'>L</span> LeeRelay</span><span>Local SMS, made practical.</span><div><Link href='/terms'>Terms</Link><Link href='/privacy'>Privacy</Link><a href='https://leetech.xyz'>leetech.xyz</a></div></footer>
   </main>
 }

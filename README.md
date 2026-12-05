@@ -266,4 +266,6 @@ Deploy `site/` as the Vercel project root on the Hobby plan and configure `TURSO
 
 Authenticated integrations use `Authorization: Bearer <API key>`. The site exposes `GET /api/v1/me`, `GET/POST /api/v1/webhooks`, and `DELETE /api/v1/webhooks/:id`. Webhook signing secrets are returned once at creation and stored only as hashes. These web routes manage account and integration metadata; SMS sending, SIM selection, queue processing, and message history remain local to the Android phone.
 
+Signed-in users can also open the web console at `/dashboard` to queue single or CSV bulk messages, manage device/SIM records, and review durable web history. `POST /api/messages` creates `QUEUED` records in Turso, while Android transport callbacks are still required before a message can become SENT or DELIVERED.
+
 See [`site/README.md`](site/README.md) for the complete Vercel/Turso setup and endpoint details.
