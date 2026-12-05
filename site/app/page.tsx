@@ -9,14 +9,14 @@ export default function Home() {
   return <main>
     <nav className='nav shell'>
       <Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link>
-      <div className='nav-links'><a href='#features'>Features</a><a href='#install'>Install</a><Link href='/docs'>Docs</Link><Link href='/api-docs'>API</Link><Link href='/account'>Account</Link></div>
+      <div className='nav-links'><a href='#features'>Features</a><a href='#install'>Install</a><Link href='/docs'>Docs</Link><Link href='/api-docs'>API</Link><Link className='nav-action' href='/account'>Get started</Link><Link className='nav-login' href='/account?mode=login'>Log in</Link></div>
     </nav>
     <section className='hero shell'>
       <div className='hero-copy'>
         <p className='eyebrow'>LOCAL SMS GATEWAY · ANDROID</p>
         <h1>Your phone.<br /><em>Your relay.</em></h1>
         <p className='lede'>LeeRelay turns an Android phone into a dependable SMS gateway. Messages stay on the phone, use its SIM, and send directly through Android SmsManager.</p>
-        <div className='actions'><a className='button primary' href={apkUrl}><Download size={18} /> Download v{version}</a><a className='button secondary' href='https://github.com/leetech254/LeeRelay'><GitBranch size={18} /> View source</a></div>
+        <div className='actions'><Link className='button primary' href='/account'>Get started <ArrowRight size={18} /></Link><Link className='button secondary' href='/account?mode=login'>Log in</Link><a className='button secondary' href={apkUrl}><Download size={18} /> Download v{version}</a><a className='button secondary' href='https://github.com/leetech254/LeeRelay'><GitBranch size={18} /> View source</a></div>
         <p className='micro'>Free, local-first, and built for a dedicated gateway phone.</p>
       </div>
       <div className='hero-card'>

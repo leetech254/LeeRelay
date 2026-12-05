@@ -13,7 +13,7 @@ export default function AccountPage() {
     const response = await fetch('/api/account', { cache: 'no-store', credentials: 'same-origin' })
     if (response.ok) setAccount((await response.json()).account)
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('mode') === 'login') setMode('login'); load() }, [])
 
   async function submit(event: FormEvent) {
     event.preventDefault(); setMessage('')
