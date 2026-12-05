@@ -78,6 +78,19 @@ class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
         }, "id = ?", arrayOf(id))
     }
 
+    @Synchronized
+    fun markQueuedForRateLimitRetry(id: String?): Boolean {
+        if (id.isNullOrBlank()) return false
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("status", "QUEUED")
+            putNull("failed_at")
+            putNull("error_code")
+            put("error_message", "Automatic retry scheduled after the SIM/carrier cooldown.")
+        }
+        return db.update(TABLE, values, "id = ? AND status = 'FAILED' AND error_code = 'RATE_LIMIT'", arrayOf(id)) > 0
+    }
+
     private fun statusRank(status: String): Int = when (status.uppercase(Locale.US)) {
         "QUEUED" -> 1
         "SENT" -> 2

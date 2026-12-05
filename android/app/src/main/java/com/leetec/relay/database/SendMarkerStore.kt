@@ -134,6 +134,17 @@ class SendMarkerStore(
         }
     }
 
+    /** Reopens only the first rate-limit failure for a safe single-part retry. */
+    fun beginRateLimitRetry(smsId: String, phone: String): Boolean = synchronized(lock) {
+        val k = key(smsId, phone)
+        val located = locate(k) ?: return@synchronized false
+        val (bucket, stored) = located
+        val marker = parse(stored) ?: return@synchronized false
+        if (marker.state != FAILED || marker.errorCode != "RATE_LIMIT_RETRY_0") return@synchronized false
+        buckets.apply(bucket, k, "$SENDING|${clock()}|RATE_LIMIT_RETRY_1")
+        true
+    }
+
     // Runs when a day's first marker is written. A bucket goes only when it
     // is both old by date and behind the newest ones, so a clock that jumps
     // cannot wipe the markers.

@@ -14,6 +14,7 @@ import com.leetec.relay.helpers.DeliveryReport
 import com.leetec.relay.helpers.DeviceLog
 import com.leetec.relay.helpers.RateLimitGuard
 import com.leetec.relay.helpers.SimReport
+import com.leetec.relay.workers.RateLimitRetryWorker
 import java.lang.reflect.Modifier
 
 class SMSStatusReceiver : BroadcastReceiver() {
@@ -27,6 +28,9 @@ class SMSStatusReceiver : BroadcastReceiver() {
         const val EXTRA_PART_INDEX = "part_index"
         const val EXTRA_PART_COUNT = "part_count"
         const val EXTRA_RECIPIENT = "recipient"
+        const val EXTRA_MESSAGE = "message"
+        const val EXTRA_SUBSCRIPTION_ID = "subscription_id"
+        const val EXTRA_RATE_LIMIT_RETRY_ATTEMPT = "rate_limit_retry_attempt"
         private const val EXTRA_RADIO_ERROR_CODE = "errorCode"
 
         private fun getResultCodeName(resultCode: Int): String? {
@@ -113,6 +117,7 @@ class SMSStatusReceiver : BroadcastReceiver() {
                 RateLimitGuard.recordRateLimit(context)
                 setFailed(smsDTO, timestamp, resultCode,
                     "Device/carrier send limit reached. Automatic cooldown enabled; wait before sending more SMS or reduce Settings > Send Delay.")
+                smsDTO.errorCode = "RATE_LIMIT"
             }
             SmsManager.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED -> setFailed(smsDTO, timestamp, resultCode,
                 "The phone asked whether LeeRelay may text this short code, and the request was denied. In Android settings, open Special app access > Premium SMS access and set LeeRelay to Always allow.")
@@ -127,12 +132,31 @@ class SMSStatusReceiver : BroadcastReceiver() {
             }
         }
         recordSendResult(context, intent, smsDTO)
+        val retryAttempt = intent.getIntExtra(EXTRA_RATE_LIMIT_RETRY_ATTEMPT, 0)
+        var retryScheduled = false
+        if (resultCode == SmsManager.RESULT_ERROR_LIMIT_EXCEEDED &&
+            smsDTO.partCount == 1 && retryAttempt == 0
+        ) {
+            val phone = intent.getStringExtra(EXTRA_RECIPIENT)
+            val message = intent.getStringExtra(EXTRA_MESSAGE)
+            val id = smsDTO.smsId
+            if (!phone.isNullOrBlank() && !message.isNullOrBlank() && !id.isNullOrBlank()) {
+                updateSMSStatus(context, smsDTO)
+                LocalSmsStore.get(context).markQueuedForRateLimitRetry(id)
+                RateLimitRetryWorker.schedule(
+                    context, phone, message, id, smsDTO.smsBatchId.orEmpty(),
+                    intent.getIntExtra(EXTRA_SUBSCRIPTION_ID, -1)
+                )
+                retryScheduled = true
+                DeviceLog.log(context, "sms_rate_limit_retry_scheduled", "single-part retry after cooldown", id)
+            }
+        }
         DeviceLog.log(
             context, "sent_report",
             CallbackPart.sentDetail(part(smsDTO), resultCode, smsDTO.radioErrorCode),
             smsDTO.smsId,
         )
-        updateSMSStatus(context, smsDTO)
+        if (!retryScheduled) updateSMSStatus(context, smsDTO)
     }
 
     // Moves the send marker on, so a later duplicate can restate this result
@@ -144,12 +168,18 @@ class SMSStatusReceiver : BroadcastReceiver() {
             SendMarkerStore.get(context).finish(
                 smsId, recipient,
                 if (sent) SendMarkerStore.SENT else SendMarkerStore.FAILED,
-                if (sent) null else smsDTO.errorCode,
+                if (sent) null else markerErrorCode(intent, smsDTO),
                 if (sent) null else smsDTO.errorMessage,
             )
         } catch (e: Exception) {
             Log.w(TAG, "Could not update the send marker: ${e.message}")
         }
+    }
+
+    private fun markerErrorCode(intent: Intent, smsDTO: SMSDTO): String? {
+        if (smsDTO.errorCode != "RATE_LIMIT") return smsDTO.errorCode
+        val attempt = intent.getIntExtra(EXTRA_RATE_LIMIT_RETRY_ATTEMPT, 0).coerceAtLeast(0)
+        return "RATE_LIMIT_RETRY_$attempt"
     }
 
     private fun handleDeliveredStatus(context: Context, intent: Intent, resultCode: Int, smsDTO: SMSDTO) {

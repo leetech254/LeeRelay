@@ -11,10 +11,12 @@ object RateLimitGuard {
     private const val MAX_LEVEL = 5
 
     suspend fun awaitIfNeeded(context: Context) {
-        val until = context.getSharedPreferences(PREFS, 0).getLong(UNTIL, 0L)
-        val remaining = until - System.currentTimeMillis()
+        val remaining = cooldownRemainingMs(context)
         if (remaining > 0) delay(remaining)
     }
+
+    fun cooldownRemainingMs(context: Context): Long =
+        (context.getSharedPreferences(PREFS, 0).getLong(UNTIL, 0L) - System.currentTimeMillis()).coerceAtLeast(0L)
 
     fun recordRateLimit(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, 0)

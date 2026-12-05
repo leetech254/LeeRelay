@@ -45,7 +45,8 @@ object SMSHelper {
         smsBatchId: String,
         context: Context,
         timing: SendTiming = SendTiming(),
-        sim: SimReport? = null
+        sim: SimReport? = null,
+        retryAttempt: Int = 0
     ): Boolean {
         if (!TextbeeUtils.isPermissionGranted(context, Manifest.permission.SEND_SMS)) {
             Log.e(TAG, "SMS permission not granted. Unable to send SMS.")
@@ -53,7 +54,7 @@ object SMSHelper {
             return false
         }
         return try {
-            send(SmsManager.getDefault(), phoneNo, message, smsId, smsBatchId, context, timing, sim)
+            send(SmsManager.getDefault(), phoneNo, message, smsId, smsBatchId, context, timing, sim, null, retryAttempt)
             true
         } catch (e: Exception) {
             TextbeeUtils.logException(e, "Exception when sending SMS")
@@ -72,7 +73,8 @@ object SMSHelper {
         smsBatchId: String,
         context: Context,
         timing: SendTiming = SendTiming(),
-        sim: SimReport? = null
+        sim: SimReport? = null,
+        retryAttempt: Int = 0
     ): Boolean {
         val smsGranted = TextbeeUtils.isPermissionGranted(context, Manifest.permission.SEND_SMS)
         val phoneGranted = TextbeeUtils.isPermissionGranted(context, Manifest.permission.READ_PHONE_STATE)
@@ -89,7 +91,7 @@ object SMSHelper {
                 Log.w(TAG, "Using default SIM as specific SIM selection not supported on this Android version")
                 SmsManager.getDefault()
             }
-            send(smsManager, phoneNo, message, smsId, smsBatchId, context, timing, sim)
+            send(smsManager, phoneNo, message, smsId, smsBatchId, context, timing, sim, simSubscriptionId, retryAttempt)
             true
         } catch (e: Exception) {
             TextbeeUtils.logException(e, "Exception when sending SMS from specific SIM")
@@ -106,7 +108,9 @@ object SMSHelper {
         smsBatchId: String,
         context: Context,
         timing: SendTiming,
-        sim: SimReport?
+        sim: SimReport?,
+        subscriptionId: Int?,
+        retryAttempt: Int
     ) {
         val parts = smsManager.divideMessage(message)
         val multipart = parts.size > 1
@@ -114,8 +118,8 @@ object SMSHelper {
         val deliveredIntents = ArrayList<PendingIntent>(parts.size)
         // One intent pair per part, so each part's callbacks can be told apart
         for (i in parts.indices) {
-            sentIntents.add(createSentPendingIntent(context, smsId, smsBatchId, phoneNo, timing, sim, i, parts.size))
-            deliveredIntents.add(createDeliveredPendingIntent(context, smsId, smsBatchId, phoneNo, timing, sim, i, parts.size))
+            sentIntents.add(createSentPendingIntent(context, smsId, smsBatchId, phoneNo, message, timing, sim, subscriptionId, retryAttempt, i, parts.size))
+            deliveredIntents.add(createDeliveredPendingIntent(context, smsId, smsBatchId, phoneNo, timing, sim, subscriptionId, retryAttempt, i, parts.size))
         }
 
         // Written to disk before the radio call. One marker covers every part.
@@ -252,8 +256,11 @@ object SMSHelper {
         smsId: String,
         smsBatchId: String,
         phoneNo: String,
+        message: String,
         timing: SendTiming,
         sim: SimReport?,
+        subscriptionId: Int?,
+        retryAttempt: Int,
         partIndex: Int,
         partCount: Int
     ): PendingIntent {
@@ -264,6 +271,9 @@ object SMSHelper {
             putExtra("sms_id", smsId)
             putExtra("sms_batch_id", smsBatchId)
             putExtra(SMSStatusReceiver.EXTRA_RECIPIENT, phoneNo)
+            putExtra(SMSStatusReceiver.EXTRA_MESSAGE, message)
+            putExtra(SMSStatusReceiver.EXTRA_SUBSCRIPTION_ID, subscriptionId ?: -1)
+            putExtra(SMSStatusReceiver.EXTRA_RATE_LIMIT_RETRY_ATTEMPT, retryAttempt)
             putExtra(SMSStatusReceiver.EXTRA_PUSH_RECEIVED_AT, timing.pushReceivedAtMillis)
             putExtra(SMSStatusReceiver.EXTRA_SEND_ATTEMPTED_AT, timing.sendAttemptedAtMillis)
             putExtra(SMSStatusReceiver.EXTRA_PART_INDEX, partIndex)
@@ -283,6 +293,8 @@ object SMSHelper {
         phoneNo: String,
         timing: SendTiming,
         sim: SimReport?,
+        subscriptionId: Int?,
+        retryAttempt: Int,
         partIndex: Int,
         partCount: Int
     ): PendingIntent {
@@ -293,6 +305,8 @@ object SMSHelper {
             data = Uri.parse(CallbackPart.uri(CallbackPart.DELIVERY_URI_SCHEME, smsId, partIndex, partCount))
             putExtra("sms_id", smsId)
             putExtra("sms_batch_id", smsBatchId)
+            putExtra(SMSStatusReceiver.EXTRA_SUBSCRIPTION_ID, subscriptionId ?: -1)
+            putExtra(SMSStatusReceiver.EXTRA_RATE_LIMIT_RETRY_ATTEMPT, retryAttempt)
             putExtra(SMSStatusReceiver.EXTRA_PUSH_RECEIVED_AT, timing.pushReceivedAtMillis)
             putExtra(SMSStatusReceiver.EXTRA_SEND_ATTEMPTED_AT, timing.sendAttemptedAtMillis)
             putExtra(SMSStatusReceiver.EXTRA_PART_INDEX, partIndex)
