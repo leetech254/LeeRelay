@@ -6,7 +6,7 @@ plugins {
 }
 
 // Release signing reads environment variables first, then android/keystore.properties.
-def releaseSigningKeys = ['TEXTBEE_KEYSTORE_PATH', 'TEXTBEE_KEYSTORE_PASSWORD', 'TEXTBEE_KEY_ALIAS', 'TEXTBEE_KEY_PASSWORD']
+def releaseSigningKeys = ['LEERELAY_KEYSTORE_PATH', 'LEERELAY_KEYSTORE_PASSWORD', 'LEERELAY_KEY_ALIAS', 'LEERELAY_KEY_PASSWORD']
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('keystore.properties')
 if (keystorePropertiesFile.exists()) {
@@ -39,10 +39,10 @@ android {
         }
         release {
             if (missingReleaseSigningKeys.isEmpty()) {
-                storeFile rootProject.file(expandHome(releaseSigningValue('TEXTBEE_KEYSTORE_PATH')))
-                storePassword releaseSigningValue('TEXTBEE_KEYSTORE_PASSWORD')
-                keyAlias releaseSigningValue('TEXTBEE_KEY_ALIAS')
-                keyPassword releaseSigningValue('TEXTBEE_KEY_PASSWORD')
+                storeFile rootProject.file(expandHome(releaseSigningValue('LEERELAY_KEYSTORE_PATH')))
+                storePassword releaseSigningValue('LEERELAY_KEYSTORE_PASSWORD')
+                keyAlias releaseSigningValue('LEERELAY_KEY_ALIAS')
+                keyPassword releaseSigningValue('LEERELAY_KEY_PASSWORD')
             }
         }
     }
@@ -69,7 +69,7 @@ android {
             dimension "environment"
             applicationId "com.leetec.relay.dev"
             versionNameSuffix "-dev"
-            buildConfigField "String", "API_BASE_URL", '"https://api.dev.textbee.dev/api/v1/"'
+            buildConfigField "String", "API_BASE_URL", '"https://relay.leetec.xyz/api/v1/"'
             buildConfigField "String", "ENVIRONMENT", '"development"'
             resValue "string", "app_name", "LeeRelay"
         }
