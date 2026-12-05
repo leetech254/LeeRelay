@@ -256,3 +256,14 @@ Please do not include real phone numbers, SMS contents, API credentials, Firebas
 ## License
 
 LeeRelay is distributed under the [GNU Affero General Public License v3.0](LICENSE).
+
+
+## LeeRelay website, accounts, and API integrations
+
+The repository now includes a deployable LeeRelay website in [`site/`](site/). It provides the public APK download homepage, installation guidance, Terms and Privacy pages, and account registration/login backed by Turso/libSQL. Website account records, password hashes, sessions, API-key metadata, and webhook definitions are stored in Turso; secrets are never committed to GitHub.
+
+Deploy `site/` as the Vercel project root on the Hobby plan and configure `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SESSION_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_RELEASE_VERSION`, `NEXT_PUBLIC_RELEASE_APK_URL`, and `NEXT_PUBLIC_RELEASE_SHA256` in Vercel Project Settings. The schema is created automatically on the first server request.
+
+Authenticated integrations use `Authorization: Bearer <API key>`. The site exposes `GET /api/v1/me`, `GET/POST /api/v1/webhooks`, and `DELETE /api/v1/webhooks/:id`. Webhook signing secrets are returned once at creation and stored only as hashes. These web routes manage account and integration metadata; SMS sending, SIM selection, queue processing, and message history remain local to the Android phone.
+
+See [`site/README.md`](site/README.md) for the complete Vercel/Turso setup and endpoint details.

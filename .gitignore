@@ -7,3 +7,7 @@
 .omc/
 # Rendered email previews (pnpm preview:emails)
 api/tmp/
+
+site/node_modules/
+site/.next/
+site/tsconfig.tsbuildinfo
