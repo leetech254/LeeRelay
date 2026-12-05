@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.leetec.relay.AppConstants
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -45,17 +48,22 @@ fun ComposeScreen(
     }
     var recipientInput by remember { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        try {
-            val text = context.contentResolver.openInputStream(uri)?.use { input ->
-                BufferedReader(InputStreamReader(input)).readText()
-            }.orEmpty()
-            val candidates = parseBulkRecipientFile(text)
-            viewModel.addRecipients(candidates)
-            Toast.makeText(context, "Imported ${candidates.size} recipient value(s)", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Toast.makeText(context, "Could not read that CSV file", Toast.LENGTH_LONG).show()
+        scope.launch {
+            try {
+                val candidates = withContext(Dispatchers.IO) {
+                    val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                        BufferedReader(InputStreamReader(input)).readText()
+                    }.orEmpty()
+                    parseBulkRecipientFile(text)
+                }
+                viewModel.addRecipients(candidates)
+                Toast.makeText(context, "Imported ${candidates.size} recipient value(s)", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Could not read that CSV file", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -155,9 +163,7 @@ fun ComposeScreen(
                             .map { it.trim() }
                             .filter { it.isNotEmpty() }
                             .distinct()
-                        numbers.forEach { number ->
-                            if (!state.recipients.contains(number)) viewModel.addRecipient(number)
-                        }
+                        viewModel.addRecipients(numbers)
                         recipientInput = ""
                     },
                     enabled = recipientInput.split(',', ';', '\n', '\t').any { it.trim().isNotEmpty() }
@@ -182,7 +188,7 @@ fun ComposeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    state.recipients.forEach { number ->
+                    state.recipients.take(20).forEach { number ->
                         InputChip(
                             selected = false,
                             onClick = {},
@@ -207,17 +213,34 @@ fun ComposeScreen(
                         )
                     }
                 }
+                if (state.recipients.size > 20) {
+                    Text(
+                        text = "Showing 20 of ${state.recipients.size}. All recipients remain saved and will be tracked individually.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             if (state.invalidRecipients.isNotEmpty()) {
                 Text(
-                    text = "Invalid recipient${if (state.invalidRecipients.size == 1) "" else "s"}: ${state.invalidRecipients.joinToString(", ")}",
+                    text = "Invalid recipient${if (state.invalidRecipients.size == 1) "" else "s"}: ${state.invalidRecipients.take(10).joinToString(", ")}${if (state.invalidRecipients.size > 10) " …and ${state.invalidRecipients.size - 10} more" else ""}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
 
             Divider()
+
+            if (state.isSending) {
+                val progress = if (state.sendTotal == 0) 0f else state.sendCompleted.toFloat() / state.sendTotal
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "Processing ${state.sendCompleted} of ${state.sendTotal} · ${state.sendFailed} failed · Activity updates automatically",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
 
             Text(
                 text = "Message",

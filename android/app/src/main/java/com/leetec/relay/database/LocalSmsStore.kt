@@ -95,14 +95,14 @@ class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
     }
 
     @Synchronized
-    fun list(filter: String = "all", limit: Int = 1000): List<SmsMessage> {
+    fun list(filter: String = "all", limit: Int = 200, offset: Int = 0): List<SmsMessage> {
         val where = when (filter) {
             "sent" -> "direction = 'sent'"
             "received" -> "direction = 'received'"
             else -> "1 = 1"
         }
         val result = ArrayList<SmsMessage>()
-        readableDatabase.query(TABLE, null, where, null, null, null, "requested_at DESC", limit.toString()).use { c ->
+        readableDatabase.query(TABLE, null, where, null, null, null, "requested_at DESC", "$limit OFFSET $offset").use { c ->
             val id = c.getColumnIndexOrThrow("id")
             val direction = c.getColumnIndexOrThrow("direction")
             val sender = c.getColumnIndexOrThrow("sender")
@@ -132,9 +132,13 @@ class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
         return result
     }
 
-    @Synchronized fun count(direction: String? = null): Int {
-        val where = direction?.let { "direction = ?" } ?: "1 = 1"
-        val args = direction?.let { arrayOf(it) }
+    @Synchronized fun count(filter: String = "all"): Int {
+        val where = when (filter) {
+            "sent" -> "direction = 'sent'"
+            "received" -> "direction = 'received'"
+            else -> "1 = 1"
+        }
+        val args: Array<String>? = null
         readableDatabase.rawQuery("SELECT COUNT(*) FROM $TABLE WHERE $where", args).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
         }

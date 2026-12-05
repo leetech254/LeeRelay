@@ -84,7 +84,15 @@ fun MessagesScreen(
                         Text("Activity", fontWeight = FontWeight.SemiBold)
                     }
                 },
-                actions = {
+                    actions = {
+                    if (state.isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     IconButton(onClick = { viewModel.refresh() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
@@ -199,7 +207,11 @@ fun MessagesScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(state.messages) { message ->
+                        items(
+                            items = state.messages,
+                            key = { it.id ?: "${it.requestedAt}:${it.recipient}:${it.createdAt}" },
+                            contentType = { "sms-message" }
+                        ) { message ->
                             MessageItem(
                                 message = message,
                                 onClick = { selectedMessage = message }

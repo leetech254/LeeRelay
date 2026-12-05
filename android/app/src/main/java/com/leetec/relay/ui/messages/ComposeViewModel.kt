@@ -10,12 +10,14 @@ import com.leetec.relay.helpers.RateLimitGuard
 import com.leetec.relay.helpers.SMSHelper
 import com.leetec.relay.helpers.SimLookup
 import com.leetec.relay.helpers.SimReport
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private fun normalizeRecipient(value: String): String = value.trim()
     .replace(Regex("[\\s().-]"), "")
@@ -28,6 +30,9 @@ data class ComposeState(
     val invalidRecipients: List<String> = emptyList(),
     val message: String = "",
     val isSending: Boolean = false,
+    val sendTotal: Int = 0,
+    val sendCompleted: Int = 0,
+    val sendFailed: Int = 0,
     val sendError: String? = null,
     val upgradeUrl: String? = null,
     val sendSuccess: Boolean = false
@@ -38,26 +43,36 @@ class ComposeViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(ComposeState())
     val state: StateFlow<ComposeState> = _state.asStateFlow()
 
-    fun addRecipient(number: String) {
-        val normalized = normalizeRecipient(number)
-        if (!validRecipient(normalized)) {
-            _state.update { state ->
-                if (number.trim() in state.invalidRecipients) state
-                else state.copy(invalidRecipients = state.invalidRecipients + number.trim())
-            }
-            return
-        }
+    fun addRecipient(number: String) = addRecipients(listOf(number))
+
+    fun addRecipients(numbers: List<String>) {
+        if (numbers.isEmpty()) return
         _state.update { state ->
-            if (normalized in state.recipients) state else state.copy(recipients = state.recipients + normalized)
+            val recipients = LinkedHashSet(state.recipients)
+            val invalid = LinkedHashSet(state.invalidRecipients)
+            numbers.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { raw ->
+                    val normalized = normalizeRecipient(raw)
+                    if (validRecipient(normalized)) {
+                        recipients.add(normalized)
+                        invalid.remove(raw)
+                    } else {
+                        invalid.add(raw)
+                    }
+                }
+            state.copy(
+                recipients = recipients.toList(),
+                invalidRecipients = invalid.toList(),
+                sendError = null,
+                sendSuccess = false
+            )
         }
     }
 
     fun removeRecipient(number: String) {
         _state.update { it.copy(recipients = it.recipients - number) }
-    }
-
-    fun addRecipients(numbers: List<String>) {
-        numbers.forEach(::addRecipient)
     }
 
     fun setMessage(msg: String) {
@@ -72,13 +87,23 @@ class ComposeViewModel(app: Application) : AndroidViewModel(app) {
         val invalid = current.recipients.filterNot(::validRecipient)
         when {
             current.recipients.isEmpty() -> return showError("Add at least one valid recipient.")
-            current.invalidRecipients.isNotEmpty() -> return showError("Remove invalid recipient(s): ${current.invalidRecipients.joinToString(", ")}")
+            current.invalidRecipients.isNotEmpty() -> return showError("Remove invalid recipient(s) before sending.")
             invalid.isNotEmpty() -> return showError("Invalid phone number: ${invalid.first()}")
             current.message.isBlank() -> return showError("Enter a message before sending.")
             current.message.length > 10000 -> return showError("Message is too long for local SMS sending.")
+            current.isSending -> return
         }
-        viewModelScope.launch {
-            _state.update { it.copy(isSending = true, sendError = null, sendSuccess = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            _state.update {
+                it.copy(
+                    isSending = true,
+                    sendTotal = current.recipients.size,
+                    sendCompleted = 0,
+                    sendFailed = 0,
+                    sendError = null,
+                    sendSuccess = false
+                )
+            }
             val store = LocalSmsStore.get(context)
             val preferredSlot = PreferredSim.slot(context)
             val preferredSubscriptionId = if (preferredSlot != PreferredSim.NONE) {
@@ -120,19 +145,23 @@ class ComposeViewModel(app: Application) : AndroidViewModel(app) {
                     failureReasons += e.message ?: "Local SMS error"
                     store.updateStatus(smsId, "FAILED", failedAt = System.currentTimeMillis(), errorCode = "LOCAL_SEND_ERROR", errorMessage = e.message ?: "Local SMS error")
                 }
-                // Avoid overwhelming the carrier/radio when sending a large list.
+                withContext(Dispatchers.Main.immediate) {
+                    _state.update { it.copy(sendCompleted = index + 1, sendFailed = failed) }
+                }
                 if (index < current.recipients.lastIndex) delay(delayMs)
             }
-            _state.update {
-                it.copy(
-                    isSending = false,
-                    sendSuccess = queued > 0 && failed == 0,
-                    sendError = when {
-                        failed == 0 -> null
-                        queued == 0 -> "No messages were queued. ${failureReasons.distinct().take(2).joinToString("; ")}"
-                        else -> "$queued queued, $failed failed. ${failureReasons.distinct().take(1).joinToString()} See Activity for individual status."
-                    }
-                )
+            withContext(Dispatchers.Main.immediate) {
+                _state.update {
+                    it.copy(
+                        isSending = false,
+                        sendSuccess = queued > 0 && failed == 0,
+                        sendError = when {
+                            failed == 0 -> null
+                            queued == 0 -> "No messages were queued. ${failureReasons.distinct().take(2).joinToString("; ")}"
+                            else -> "$queued queued, $failed failed. See Activity for individual status."
+                        }
+                    )
+                }
             }
         }
     }
