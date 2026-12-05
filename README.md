@@ -89,7 +89,7 @@ Download the latest validated phone-only APK from the official GitHub release:
 The APK is not distributed through Google Play. On Android, allow installation from the source you used to download it, review the requested permissions, and install only on a phone you control. Verify the checksum when downloading outside GitHub:
 
 ```text
-bac3587e97500ffec49b0f1bbcc479d494fa9a7b4042d7ff0c6ea25de226ed14  LeeRelay-v2.12.0-phone-only.apk
+a37b8d072934992d8b8dcac6604ccc9f5f8fc8b0ec558edb8a2a23bde2d6e3d2  LeeRelay-v2.12.0-phone-only.apk
 ```
 
 ## Install and first run
