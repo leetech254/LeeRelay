@@ -5,6 +5,7 @@ import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react'
 
 type Message = { id: string; recipient: string; body: string; status: string; requested_at: string; error_message: string | null }
 type Device = { id: string; name: string; phone_number: string | null; selected_sim: string | null; status: string; last_seen: string | null }
+type ApiData = { error?: string; messages?: Message[]; devices?: Device[]; queued?: number; batchId?: string }
 const statuses = ['ALL', 'QUEUED', 'SENT', 'DELIVERED', 'FAILED', 'DELIVERY_FAILED']
 
 export default function Dashboard() {
@@ -17,13 +18,31 @@ export default function Dashboard() {
   const [filter, setFilter] = useState('ALL')
   const [authenticated, setAuthenticated] = useState<boolean | null>(null)
   const [lastUpdated, setLastUpdated] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  async function readResponse(response: Response): Promise<ApiData> {
+    const data = await response.json().catch(() => ({})) as ApiData
+    if (!response.ok) throw new Error(data.error ?? `Request failed (${response.status})`)
+    return data
+  }
 
   async function refresh() {
-    const [messageResponse, deviceResponse] = await Promise.all([fetch('/api/messages', { cache: 'no-store' }), fetch('/api/devices', { cache: 'no-store' })])
-    if (messageResponse.status === 401 || deviceResponse.status === 401) { setAuthenticated(false); return }
-    if (messageResponse.ok) setHistory((await messageResponse.json()).messages)
-    if (deviceResponse.ok) setDevices((await deviceResponse.json()).devices)
-    setAuthenticated(true); setLastUpdated(new Date().toLocaleTimeString())
+    try {
+      setError('')
+      const [messageResponse, deviceResponse] = await Promise.all([fetch('/api/messages', { cache: 'no-store', credentials: 'same-origin' }), fetch('/api/devices', { cache: 'no-store', credentials: 'same-origin' })])
+      if (messageResponse.status === 401 || deviceResponse.status === 401) { setAuthenticated(false); return }
+      const [messages, deviceData] = await Promise.all([readResponse(messageResponse), readResponse(deviceResponse)])
+      setHistory(messages.messages ?? [])
+      setDevices(deviceData.devices ?? [])
+      setAuthenticated(true)
+      setLastUpdated(new Date().toLocaleTimeString())
+    } catch (refreshError) {
+      setAuthenticated(true)
+      setError(refreshError instanceof Error ? refreshError.message : 'Could not connect to the LeeRelay database.')
+    } finally {
+      setLoading(false)
+    }
   }
   useEffect(() => { refresh(); const timer = window.setInterval(refresh, 10000); return () => window.clearInterval(timer) }, [])
 
@@ -40,17 +59,28 @@ export default function Dashboard() {
 
   async function queueMessages(event: FormEvent) {
     event.preventDefault(); setNotice('')
-    const response = await fetch('/api/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ recipients: recipients.split(/[\n,;]+/), message }) })
-    const data = await response.json()
-    setNotice(response.ok ? `Queued ${data.queued} recipient(s) in batch ${data.batchId}.` : (data.error ?? 'Could not queue messages.'))
-    if (response.ok) { setRecipients(''); setMessage(''); await refresh() }
+    try {
+      const response = await fetch('/api/messages', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ recipients: recipients.split(/[\n,;]+/), message }) })
+      const data = await readResponse(response)
+      setNotice(`Queued ${data.queued} recipient(s) in batch ${data.batchId}.`)
+      if (response.ok) { setRecipients(''); setMessage(''); await refresh() }
+    } catch (queueError) {
+      setNotice(queueError instanceof Error ? queueError.message : 'Could not queue messages.')
+    }
+    return
   }
 
   async function addDevice(event: FormEvent) {
     event.preventDefault()
-    const response = await fetch('/api/devices', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: deviceName }) })
-    const data = await response.json(); setNotice(response.ok ? 'Device record created. Install LeeRelay on the phone and use the same account locally.' : data.error)
-    if (response.ok) { setDeviceName(''); await refresh() }
+    try {
+      const response = await fetch('/api/devices', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: deviceName }) })
+      await readResponse(response)
+      setNotice('Device record created. Install LeeRelay on the phone and use the same account locally.')
+      setDeviceName('')
+      await refresh()
+    } catch (deviceError) {
+      setNotice(deviceError instanceof Error ? deviceError.message : 'Could not create the device record.')
+    }
   }
 
   const counts = useMemo(() => statuses.reduce<Record<string, number>>((result, status) => { result[status] = status === 'ALL' ? history.length : history.filter(item => item.status === status).length; return result }, {}), [history])
@@ -61,5 +91,5 @@ export default function Dashboard() {
     const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); link.download = `leerelay-history-${new Date().toISOString().slice(0, 10)}.csv`; link.click(); URL.revokeObjectURL(link.href)
   }
 
-  return <main className='account-page shell'><div className='console-nav'><Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link><div><Link className='text-link' href='/api-docs'>API docs</Link><Link className='text-link' href='/account'>Account</Link></div></div>{authenticated === false ? <section className='account-card console-auth-wall'><p className='eyebrow'>SIGN IN REQUIRED</p><h1>Open your relay console.</h1><p className='lede'>Sign in to queue messages, manage devices, and inspect Turso-backed history.</p><Link className='button primary' href='/account'>Go to account</Link></section> : <><div className='console-header'><div><p className='eyebrow'>WEB CONSOLE</p><h1>Operate your relay.</h1><p className='lede'>Queue messages, organize devices, and inspect durable web history. Auto-refresh is on{lastUpdated ? ` · updated ${lastUpdated}` : ''}.</p></div><span className='status-chip'>TURSO · ONLINE DATA</span></div>{notice && <p className='form-message notice'>{notice}</p>}<div className='metric-grid'>{statuses.slice(0, 5).map(status => <button key={status} className={`metric-card ${filter === status ? 'metric-selected' : ''}`} onClick={() => setFilter(status)}><span>{status === 'ALL' ? 'TOTAL' : status}</span><strong>{counts[status]}</strong></button>)}</div><div className='console-grid'><section className='console-panel'><p className='eyebrow'>COMPOSE</p><h2>Queue a message</h2><form onSubmit={queueMessages}><textarea className='console-textarea' placeholder='One phone number per line, comma, or semicolon…' value={recipients} onChange={event => setRecipients(event.target.value)} /><div className='file-row'><label className='button secondary'>Import CSV<input type='file' accept='.csv,text/csv' onChange={importCsv} hidden /></label><span>{recipients.split(/[\n,;]+/).map(v => v.trim()).filter(Boolean).length} recipient(s)</span></div><textarea className='console-textarea message-input' placeholder='Write your SMS message…' value={message} onChange={event => setMessage(event.target.value)} /><button className='button primary full'>Queue messages</button></form></section><section className='console-panel'><p className='eyebrow'>DEVICES</p><h2>Phone transports</h2><form onSubmit={addDevice} className='inline-form'><input placeholder='Device name' value={deviceName} onChange={event => setDeviceName(event.target.value)} /><button className='button secondary'>Add</button></form>{devices.length ? devices.map(device => <div className='device-row' key={device.id}><span className={`status-dot ${device.status === 'ONLINE' ? 'status-online' : ''}`} /><div><strong>{device.name}</strong><small>{device.phone_number ?? 'Awaiting phone registration'} · {device.selected_sim ?? 'SIM not selected'}{device.last_seen ? ` · last seen ${new Date(device.last_seen).toLocaleString()}` : ''}</small></div><span className='status-chip'>{device.status}</span></div>) : <p className='empty-copy'>Add the Android phone that will drain this queue.</p>}</section></div><section className='console-panel history-panel'><div className='history-head'><div><p className='eyebrow'>ACTIVITY</p><h2>Message history</h2></div><div className='history-actions'><button className='button secondary' onClick={exportCsv}>Export CSV</button><button className='button secondary' onClick={refresh}>Refresh</button></div></div><div className='filter-row'>{statuses.map(status => <button key={status} className={filter === status ? 'filter-active' : ''} onClick={() => setFilter(status)}>{status}</button>)}</div>{visibleHistory.length ? <div className='history-list'>{visibleHistory.map(item => <div className='history-row' key={item.id}><div><strong>{item.recipient}</strong><small>{item.body}{item.error_message ? ` · ${item.error_message}` : ''}</small></div><span className={`status-chip status-${item.status.toLowerCase()}`}>{item.status}</span></div>)}</div> : <p className='empty-copy'>No messages match this filter.</p>}</section><p className='console-footnote'>Web queue status is durable in Turso. The website will not label a message Sent or Delivered until a connected Android transport reports that callback.</p></>}</main>
+  return <main className='account-page shell'><div className='console-nav'><Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link><div><Link className='text-link' href='/api-docs'>API docs</Link><Link className='text-link' href='/account'>Account</Link></div></div>{loading && authenticated === null ? <section className='account-card console-auth-wall'><p className='eyebrow'>CONNECTING</p><h1>Opening your relay console.</h1><p className='lede'>Checking your account and Turso-backed queue.</p></section> : authenticated === false ? <section className='account-card console-auth-wall'><p className='eyebrow'>SIGN IN REQUIRED</p><h1>Open your relay console.</h1><p className='lede'>Sign in to queue messages, manage devices, and inspect Turso-backed history.</p><Link className='button primary' href='/account'>Go to account</Link></section> : <><div className='console-header'><div><p className='eyebrow'>WEB CONSOLE</p><h1>Operate your relay.</h1><p className='lede'>Queue messages, organize devices, and inspect durable web history. Auto-refresh is on{lastUpdated ? ` · updated ${lastUpdated}` : ''}.</p></div><span className={`status-chip ${error ? 'status-failed' : ''}`}>{error ? 'TURSO · CONNECTION ISSUE' : 'TURSO · ONLINE DATA'}</span></div>{error && <div className='form-message error'>Database connection problem: {error} <button className='text-link inline-button' onClick={refresh}>Retry</button></div>}{notice && <p className='form-message notice'>{notice}</p>}<div className='metric-grid'>{statuses.slice(0, 5).map(status => <button key={status} className={`metric-card ${filter === status ? 'metric-selected' : ''}`} onClick={() => setFilter(status)}><span>{status === 'ALL' ? 'TOTAL' : status}</span><strong>{counts[status]}</strong></button>)}</div><div className='console-grid'><section className='console-panel'><p className='eyebrow'>COMPOSE</p><h2>Queue a message</h2><form onSubmit={queueMessages}><textarea className='console-textarea' placeholder='One phone number per line, comma, or semicolon…' value={recipients} onChange={event => setRecipients(event.target.value)} /><div className='file-row'><label className='button secondary'>Import CSV<input type='file' accept='.csv,text/csv' onChange={importCsv} hidden /></label><span>{recipients.split(/[\n,;]+/).map(v => v.trim()).filter(Boolean).length} recipient(s)</span></div><textarea className='console-textarea message-input' placeholder='Write your SMS message…' value={message} onChange={event => setMessage(event.target.value)} /><button className='button primary full'>Queue messages</button></form></section><section className='console-panel'><p className='eyebrow'>DEVICES</p><h2>Phone transports</h2><form onSubmit={addDevice} className='inline-form'><input placeholder='Device name' value={deviceName} onChange={event => setDeviceName(event.target.value)} /><button className='button secondary'>Add</button></form>{devices.length ? devices.map(device => <div className='device-row' key={device.id}><span className={`status-dot ${device.status === 'ONLINE' ? 'status-online' : ''}`} /><div><strong>{device.name}</strong><small>{device.phone_number ?? 'Awaiting phone registration'} · {device.selected_sim ?? 'SIM not selected'}{device.last_seen ? ` · last seen ${new Date(device.last_seen).toLocaleString()}` : ''}</small></div><span className='status-chip'>{device.status}</span></div>) : <p className='empty-copy'>Add the Android phone that will drain this queue.</p>}</section></div><section className='console-panel history-panel'><div className='history-head'><div><p className='eyebrow'>ACTIVITY</p><h2>Message history</h2></div><div className='history-actions'><button className='button secondary' onClick={exportCsv}>Export CSV</button><button className='button secondary' onClick={refresh}>Refresh</button></div></div><div className='filter-row'>{statuses.map(status => <button key={status} className={filter === status ? 'filter-active' : ''} onClick={() => setFilter(status)}>{status}</button>)}</div>{visibleHistory.length ? <div className='history-list'>{visibleHistory.map(item => <div className='history-row' key={item.id}><div><strong>{item.recipient}</strong><small>{item.body}{item.error_message ? ` · ${item.error_message}` : ''}</small></div><span className={`status-chip status-${item.status.toLowerCase()}`}>{item.status}</span></div>)}</div> : <p className='empty-copy'>No messages match this filter.</p>}</section><p className='console-footnote'>Web queue status is durable in Turso. The website will not label a message Sent or Delivered until a connected Android transport reports that callback.</p></>}</main>
 }
