@@ -18,7 +18,7 @@ Set these in Vercel Project Settings → Environment Variables for Production an
 TURSO_DATABASE_URL=libsql://your-database.turso.io
 TURSO_AUTH_TOKEN=...
 SESSION_SECRET=...
-NEXT_PUBLIC_SITE_URL=https://leetech.xyz
+NEXT_PUBLIC_SITE_URL=https://relay.leetec.xyz
 NEXT_PUBLIC_RELEASE_VERSION=2.12.0
 NEXT_PUBLIC_RELEASE_APK_URL=https://github.com/leetech254/LeeRelay/releases/download/leerelay-v2.12.0/LeeRelay-v2.12.0-phone-only.apk
 NEXT_PUBLIC_RELEASE_SHA256=fd8c1d1fa91b77f35eaa8545f7f3b116d277ca9ee093ce29db48f19e35a6fabf
