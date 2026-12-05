@@ -74,6 +74,24 @@ The `prodDirect` Android variant is the primary phone-only build. It does not re
 
 LeeRelay cannot bypass carrier anti-spam rules, Android permission restrictions, Premium SMS restrictions, network outages, or carrier delivery delays.
 
+## Download the app
+
+Download the latest validated phone-only APK from the official GitHub release:
+
+<p align="center">
+  <a href="https://github.com/leetech254/LeeRelay/releases/download/leerelay-v2.12.0/LeeRelay-v2.12.0-phone-only.apk"><strong>Download LeeRelay v2.12.0 APK</strong></a>
+</p>
+
+- [APK download](https://github.com/leetech254/LeeRelay/releases/download/leerelay-v2.12.0/LeeRelay-v2.12.0-phone-only.apk)
+- [SHA-256 checksum](https://github.com/leetech254/LeeRelay/releases/download/leerelay-v2.12.0/LeeRelay-v2.12.0-phone-only.apk.sha256)
+- [Release notes and all assets](https://github.com/leetech254/LeeRelay/releases/tag/leerelay-v2.12.0)
+
+The APK is not distributed through Google Play. On Android, allow installation from the source you used to download it, review the requested permissions, and install only on a phone you control. Verify the checksum when downloading outside GitHub:
+
+```text
+bac3587e97500ffec49b0f1bbcc479d494fa9a7b4042d7ff0c6ea25de226ed14  LeeRelay-v2.12.0-phone-only.apk
+```
+
 ## Install and first run
 
 1. Download or build the `prodDirectDebug` APK.
