@@ -30,7 +30,8 @@ data class CallbackPart(val index: Int?, val count: Int?) {
         }
 
         fun sentDetail(part: CallbackPart, resultCode: Int, radioErrorCode: Int?): String =
-            "${part.label()}, result $resultCode" + (radioErrorCode?.let { ", error code $it" } ?: "")
+            "${part.label()}, result $resultCode" +
+                (radioErrorCode?.takeIf { it >= 0 }?.let { ", radio error code $it" } ?: "")
 
         fun deliveryDetail(
             part: CallbackPart,

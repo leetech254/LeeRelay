@@ -59,7 +59,8 @@ class CallbackPartTest {
     @Test
     fun sentDetailIsRaw() {
         assertEquals("part 2 of 3, result -1", CallbackPart.sentDetail(CallbackPart(1, 3), -1, null))
-        assertEquals("part 1 of 1, result 1, error code 5", CallbackPart.sentDetail(CallbackPart(0, 1), 1, 5))
+        assertEquals("part 1 of 1, result 1, radio error code 5", CallbackPart.sentDetail(CallbackPart(0, 1), 1, 5))
+        assertEquals("part 1 of 1, result 1", CallbackPart.sentDetail(CallbackPart(0, 1), 1, -1))
         assertEquals("part unknown, result -1", CallbackPart.sentDetail(CallbackPart(null, null), -1, null))
         assertEquals("part 3, result -1", CallbackPart.sentDetail(CallbackPart(2, null), -1, null))
     }

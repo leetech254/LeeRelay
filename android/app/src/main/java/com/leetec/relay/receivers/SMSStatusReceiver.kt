@@ -80,7 +80,9 @@ class SMSStatusReceiver : BroadcastReceiver() {
     private fun handleSentStatus(context: Context, intent: Intent, resultCode: Int, smsDTO: SMSDTO) {
         val timestamp = System.currentTimeMillis()
         if (intent.hasExtra(EXTRA_RADIO_ERROR_CODE)) {
-            smsDTO.radioErrorCode = intent.getIntExtra(EXTRA_RADIO_ERROR_CODE, -1)
+            intent.getIntExtra(EXTRA_RADIO_ERROR_CODE, -1).takeIf { it >= 0 }?.let {
+                smsDTO.radioErrorCode = it
+            }
         }
         when (resultCode) {
             Activity.RESULT_OK -> {
@@ -91,8 +93,13 @@ class SMSStatusReceiver : BroadcastReceiver() {
             }
             SmsManager.RESULT_ERROR_GENERIC_FAILURE -> {
                 val radioCode = intent.getIntExtra(EXTRA_RADIO_ERROR_CODE, -1)
-                var msg = "SMS failed on device. Common causes: no SMS credit on SIM, weak signal, or carrier blocked. Check SIM balance and signal, then try again."
-                if (radioCode != -1) msg += " (code $radioCode)"
+                var msg = "${part(smsDTO).label()} failed on the phone."
+                if ((smsDTO.partCount ?: 1) > 1) {
+                    msg += " One part of this long SMS was rejected; try a shorter message or split it into separate SMS messages."
+                } else {
+                    msg += " Common causes are no SMS credit, weak signal, or carrier blocking. Check the SIM balance and signal, then try again."
+                }
+                if (radioCode >= 0) msg += " Radio error code $radioCode."
                 setFailed(smsDTO, timestamp, resultCode, msg)
                 Log.e(TAG, "SMS failed to send - ID: ${smsDTO.smsId}, Error code: $resultCode, Error: $msg")
             }
