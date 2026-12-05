@@ -3,8 +3,9 @@ import { db } from './db'
 import { hashToken } from './security'
 
 export async function accountFromApiKey() {
-  const authorization = (await headers()).get('authorization') ?? ''
-  const value = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+  const requestHeaders = await headers()
+  const authorization = requestHeaders.get('authorization') ?? ''
+  const value = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : requestHeaders.get('x-api-key')?.trim() ?? ''
   if (!value) return null
   const database = await db()
   const result = await database.execute({
