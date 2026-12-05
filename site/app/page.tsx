@@ -9,7 +9,7 @@ export default function Home() {
   return <main>
     <nav className='nav shell'>
       <Link href='/' className='brand'><span className='brand-mark'>L</span><span>LeeRelay</span></Link>
-      <div className='nav-links'><a href='#features'>Features</a><a href='#install'>Install</a><Link href='/docs'>Docs</Link><Link href='/account'>Account</Link></div>
+      <div className='nav-links'><a href='#features'>Features</a><a href='#install'>Install</a><Link href='/docs'>Docs</Link><Link href='/api-docs'>API</Link><Link href='/account'>Account</Link></div>
     </nav>
     <section className='hero shell'>
       <div className='hero-copy'>

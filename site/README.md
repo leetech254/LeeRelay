@@ -26,6 +26,8 @@ NEXT_PUBLIC_RELEASE_SHA256=fd8c1d1fa91b77f35eaa8545f7f3b116d277ca9ee093ce29db48f
 
 After the first request, the service creates the required tables in Turso. The account endpoints are `POST /api/account` with `action: register`, `login`, `logout`, or `create_api_key`; `GET /api/account` returns the signed-in account; and `DELETE /api/account/keys/:id` revokes a key. API integrations use `Authorization: Bearer <key>` with `GET/POST /api/v1/webhooks`, `DELETE /api/v1/webhooks/:id`, `POST /api/v1/webhooks/:id/test`, and `GET /api/v1/me`. The test route sends a signed `webhook.test` request with `x-leerelay-signature: v1=<hex HMAC-SHA256>` and timestamp headers.
 
+Remote message integrations use `POST/GET /api/v1/messages`, `PATCH /api/v1/messages/:id`, and `GET/POST /api/v1/devices`. These routes accept bearer API keys, include CORS headers for browser-based integrations, support up to 5,000 recipients per queue request, and return durable Turso records. See `/api-docs` for copy-ready curl examples.
+
 ## Vercel Hobby deployment
 
 Import this `site/` directory as the Vercel project root, keep the framework as Next.js, add the environment variables above, and deploy. Vercel Hobby supports the server-rendered route handlers used here; Turso provides durable storage outside the ephemeral function filesystem.
