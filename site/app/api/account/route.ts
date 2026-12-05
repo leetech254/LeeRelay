@@ -4,16 +4,19 @@ import { db } from '@/lib/db'
 import { hashPassword, newApiKey, validEmail, verifyPassword, id } from '@/lib/security'
 
 export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+const noStore = { 'cache-control': 'no-store' }
 
 export async function GET() {
   const account = await currentAccount()
-  if (!account) return NextResponse.json({ account: null }, { status: 401 })
+  if (!account) return NextResponse.json({ account: null }, { status: 401, headers: noStore })
   const database = await db()
   const keys = await database.execute({
     sql: 'SELECT id, key_prefix, label, created_at, revoked_at FROM api_keys WHERE account_id = ? ORDER BY created_at DESC',
     args: [account.id],
   })
-  return NextResponse.json({ account, apiKeys: keys.rows })
+  return NextResponse.json({ account, apiKeys: keys.rows }, { headers: noStore })
 }
 
 export async function POST(request: Request) {
@@ -25,7 +28,7 @@ export async function POST(request: Request) {
 
   if (action === 'logout') {
     await clearSession()
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true }, { headers: noStore })
   }
 
   if (action === 'register') {
@@ -40,7 +43,7 @@ export async function POST(request: Request) {
         args: [accountId, name, email, hashPassword(password), new Date().toISOString()],
       })
       await createSession(accountId)
-      return NextResponse.json({ ok: true }, { status: 201 })
+      return NextResponse.json({ ok: true }, { status: 201, headers: noStore })
     } catch (error) {
       if (String(error).toLowerCase().includes('unique')) return NextResponse.json({ error: 'An account with that email already exists.' }, { status: 409 })
       throw error
@@ -54,7 +57,7 @@ export async function POST(request: Request) {
     const account = result.rows[0] as unknown as { id: string; password_hash: string } | undefined
     if (!account || !verifyPassword(password, account.password_hash)) return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 })
     await createSession(account.id)
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true }, { headers: noStore })
   }
 
   if (action === 'create_api_key') {
@@ -66,7 +69,7 @@ export async function POST(request: Request) {
       sql: 'INSERT INTO api_keys (id, account_id, key_prefix, key_hash, label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       args: [id(), account.id, created.prefix, created.hash, body?.label?.trim() || 'Default key', new Date().toISOString()],
     })
-    return NextResponse.json({ apiKey: created.secret, warning: 'Copy this key now. It is never shown again.' }, { status: 201 })
+    return NextResponse.json({ apiKey: created.secret, warning: 'Copy this key now. It is never shown again.' }, { status: 201, headers: noStore })
   }
 
   return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })
