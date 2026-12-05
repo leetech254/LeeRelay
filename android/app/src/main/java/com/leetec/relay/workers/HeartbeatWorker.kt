@@ -1,0 +1,56 @@
+package com.leetec.relay.workers
+
+import android.content.Context
+import android.util.Log
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import com.leetec.relay.AppConstants
+import com.leetec.relay.helpers.HeartbeatHelper
+import com.leetec.relay.helpers.HeartbeatManager
+import com.leetec.relay.helpers.PullClient
+import com.leetec.relay.helpers.SharedPreferenceHelper
+
+class HeartbeatWorker(context: Context, workerParams: WorkerParameters) : Worker(context, workerParams) {
+    companion object {
+        private const val TAG = "HeartbeatWorker"
+        const val KEY_ONE_SHOT = "one_shot"
+
+        // For periodic and one-shot runs: a cancelled job or a device off the gateway queues nothing
+        fun reschedulesAfterRun(stopped: Boolean, eligible: Boolean): Boolean = !stopped && eligible
+    }
+
+    override fun doWork(): Result {
+        val context = applicationContext
+        val oneShot = inputData.getBoolean(KEY_ONE_SHOT, false)
+
+        val heartbeatOk = runHeartbeat(context)
+        if (!heartbeatOk) {
+            Log.w(TAG, if (oneShot) "One-shot heartbeat failed, the periodic one reports the change later"
+                else "Heartbeat failed, the next periodic run sends it again")
+        }
+        // The periodic run is also the claim timer; a one-shot never claims
+        if (!oneShot) PullClient.claimBlocking(context, "timer")
+
+        // Last: a new period from the reply replaces the periodic job, which may stop this run
+        val eligible = HeartbeatHelper.isDeviceEligibleForHeartbeat(context)
+        if (reschedulesAfterRun(isStopped, eligible)) HeartbeatManager.scheduleHeartbeat(context, afterRun = true)
+        // Never retry: a backoff would also hold back the claim timer
+        return Result.success()
+    }
+
+    // False only when a heartbeat was sent and failed
+    private fun runHeartbeat(context: Context): Boolean {
+        if (!HeartbeatHelper.isDeviceEligibleForHeartbeat(context)) {
+            Log.d(TAG, "Device not eligible for heartbeat, skipping")
+            return true
+        }
+
+        val deviceId = SharedPreferenceHelper.getSharedPreferenceString(
+            context, AppConstants.SHARED_PREFS_DEVICE_ID_KEY, ""
+        ) ?: ""
+        val apiKey = SharedPreferenceHelper.getSharedPreferenceString(
+            context, AppConstants.SHARED_PREFS_API_KEY_KEY, ""
+        ) ?: ""
+        return HeartbeatHelper.sendHeartbeat(context, deviceId, apiKey)
+    }
+}

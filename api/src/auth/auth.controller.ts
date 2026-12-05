@@ -32,6 +32,8 @@ import {
   CorrectEmailResponseDTO,
   GoogleLoginInputDTO,
   LoginInputDTO,
+  NativeAppLoginInputDTO,
+  NativeAppLoginResponseDTO,
   MessageResponseDTO,
   RegisterInputDTO,
   RenameApiKeyInputDTO,
@@ -99,6 +101,20 @@ export class AuthController {
       input,
       resolveRequestContext(input.client, req),
     )
+    return { data }
+  }
+
+  @ApiOperation({
+    summary: 'Sign in from the first-party Android app',
+    description: 'Returns a one-time API key so the app can operate without a browser or device-link approval.',
+  })
+  @ApiResponse({ status: 200, type: NativeAppLoginResponseDTO })
+  @ApiResponse({ status: 401, description: 'Wrong email or password.' })
+  @Throttle({ default: { limit: 10, ttl: 60 * 1000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('/native-login')
+  async nativeLogin(@Body() input: NativeAppLoginInputDTO) {
+    const data = await this.authService.nativeAppLogin(input)
     return { data }
   }
 

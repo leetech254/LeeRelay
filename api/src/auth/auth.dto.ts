@@ -301,6 +301,31 @@ export class LoginInputDTO {
   client?: ClientContextDTO
 }
 
+/** Credentials submitted by the first-party Android app. */
+export class NativeAppLoginInputDTO {
+  @ApiProperty({ type: String, required: true, example: 'ada@example.com' })
+  email: string
+
+  @ApiProperty({ type: String, required: true })
+  password: string
+
+  @ApiProperty({ type: String, required: false, example: 'Pixel 7' })
+  deviceName?: string
+}
+
+export class NativeAppLoginDTO {
+  @ApiProperty({ type: String, description: 'One-time API key for this app install.' })
+  apiKey: string
+
+  @ApiProperty({ type: () => UserDTO, description: 'The signed-in account.' })
+  user: UserDTO
+}
+
+export class NativeAppLoginResponseDTO {
+  @ApiProperty({ type: NativeAppLoginDTO })
+  data: NativeAppLoginDTO
+}
+
 export class GoogleLoginInputDTO {
   @ApiProperty({
     type: String,

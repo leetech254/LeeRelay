@@ -164,6 +164,15 @@ export class SmsQueueProcessor {
     let heldByRun: Record<string, any> = AWAITING_PHONE
     let rowsTaken = !ownership
 
+    // A pull-only phone has no Firebase address. Leave its rows pending so the
+    // authenticated claim endpoint can hand them to the normal SMS worker.
+    // This is deliberately before takeRows and Firebase, and does not change
+    // the legacy FCM path for devices that have a token.
+    if (!device?.fcmToken && deviceCanClaim(device as any)) {
+      await this.batchStatus.refresh([smsBatchId])
+      return { successCount: 0, failureCount: 0, responses: [] }
+    }
+
     try {
       if (ownership) {
         const queuedCount = fcmMessages.length

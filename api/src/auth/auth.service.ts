@@ -150,6 +150,21 @@ export class AuthService {
     }
   }
 
+  /** First-party mobile enrollment without a browser-only Turnstile challenge. */
+  async nativeAppLogin(userData: { email: string; password: string }) {
+    if (typeof userData.email !== 'string' || typeof userData.password !== 'string') {
+      throw new HttpException({ error: 'Invalid credentials' }, HttpStatus.UNAUTHORIZED)
+    }
+    const user = await this.usersService.findOneWithPassword({ email: userData.email.trim() })
+    if (!user || !user.password || !(await bcrypt.compare(userData.password, user.password))) {
+      throw new HttpException({ error: 'Invalid credentials' }, HttpStatus.UNAUTHORIZED)
+    }
+    user.lastLoginAt = new Date()
+    await user.save()
+    const key = await this.generateApiKey(user)
+    return { ...key, user: withoutPassword(user) }
+  }
+
   // tokeninfo only proves Google signed the token, not that it was issued for
   // this app, so the audience and the verified-email flag are checked here.
   private assertGoogleTokenIsForThisApp(tokenInfo: {

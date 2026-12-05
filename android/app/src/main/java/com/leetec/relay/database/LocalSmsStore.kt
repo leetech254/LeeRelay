@@ -1,0 +1,155 @@
+package com.leetec.relay.database
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.leetec.relay.dtos.SmsMessage
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+/** Local-only SMS history and status store. No account, API key, or network is required. */
+class LocalSmsStore private constructor(context: Context) : SQLiteOpenHelper(
+    context.applicationContext, DB_NAME, null, DB_VERSION
+) {
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE messages (
+                id TEXT PRIMARY KEY,
+                direction TEXT NOT NULL,
+                sender TEXT,
+                recipient TEXT,
+                body TEXT NOT NULL,
+                status TEXT NOT NULL,
+                requested_at INTEGER NOT NULL,
+                sent_at INTEGER,
+                delivered_at INTEGER,
+                received_at INTEGER,
+                failed_at INTEGER,
+                error_code TEXT,
+                error_message TEXT
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX messages_requested_at ON messages(requested_at DESC)")
+        db.execSQL("CREATE INDEX messages_direction ON messages(direction)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE messages ADD COLUMN error_message TEXT")
+    }
+
+    @Synchronized
+    fun insertOutgoing(recipient: String, body: String, id: String = UUID.randomUUID().toString()): String {
+        val now = System.currentTimeMillis()
+        writableDatabase.insertWithOnConflict(TABLE, null, ContentValues().apply {
+            put("id", id); put("direction", "sent"); put("recipient", recipient)
+            put("body", body); put("status", "QUEUED"); put("requested_at", now)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+        return id
+    }
+
+    @Synchronized
+    fun insertIncoming(sender: String?, body: String, receivedAt: Long, id: String = UUID.randomUUID().toString()): String {
+        writableDatabase.insertWithOnConflict(TABLE, null, ContentValues().apply {
+            put("id", id); put("direction", "received"); put("sender", sender)
+            put("body", body); put("status", "RECEIVED"); put("requested_at", receivedAt.takeIf { it > 0 } ?: System.currentTimeMillis())
+            put("received_at", receivedAt.takeIf { it > 0 } ?: System.currentTimeMillis())
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+        return id
+    }
+
+    @Synchronized
+    fun updateStatus(id: String?, status: String, sentAt: Long = 0, deliveredAt: Long = 0,
+                     failedAt: Long = 0, errorCode: String? = null, errorMessage: String? = null) {
+        if (id.isNullOrBlank()) return
+        val db = writableDatabase
+        val current = db.query(TABLE, arrayOf("status"), "id = ?", arrayOf(id), null, null, null).use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+        if (current == null || statusRank(status) >= statusRank(current)) db.update(TABLE, ContentValues().apply {
+            put("status", status)
+            if (sentAt > 0) put("sent_at", sentAt)
+            if (deliveredAt > 0) put("delivered_at", deliveredAt)
+            if (failedAt > 0) put("failed_at", failedAt)
+            if (errorCode != null) put("error_code", errorCode)
+            if (errorMessage != null) put("error_message", errorMessage)
+        }, "id = ?", arrayOf(id))
+    }
+
+    private fun statusRank(status: String): Int = when (status.uppercase(Locale.US)) {
+        "QUEUED" -> 1
+        "SENT" -> 2
+        "DELIVERED" -> 3
+        "DELIVERY_FAILED" -> 4
+        "FAILED" -> 5
+        else -> 0
+    }
+
+    @Synchronized
+    fun errorMessage(id: String): String? {
+        readableDatabase.query(TABLE, arrayOf("error_message"), "id = ?", arrayOf(id), null, null, null).use {
+            return if (it.moveToFirst()) it.getString(0) else null
+        }
+    }
+
+    @Synchronized
+    fun list(filter: String = "all", limit: Int = 1000): List<SmsMessage> {
+        val where = when (filter) {
+            "sent" -> "direction = 'sent'"
+            "received" -> "direction = 'received'"
+            else -> "1 = 1"
+        }
+        val result = ArrayList<SmsMessage>()
+        readableDatabase.query(TABLE, null, where, null, null, null, "requested_at DESC", limit.toString()).use { c ->
+            val id = c.getColumnIndexOrThrow("id")
+            val direction = c.getColumnIndexOrThrow("direction")
+            val sender = c.getColumnIndexOrThrow("sender")
+            val recipient = c.getColumnIndexOrThrow("recipient")
+            val body = c.getColumnIndexOrThrow("body")
+            val status = c.getColumnIndexOrThrow("status")
+            val requested = c.getColumnIndexOrThrow("requested_at")
+            val received = c.getColumnIndexOrThrow("received_at")
+            val sent = c.getColumnIndexOrThrow("sent_at")
+            val delivered = c.getColumnIndexOrThrow("delivered_at")
+            val failed = c.getColumnIndexOrThrow("failed_at")
+            val errorCode = c.getColumnIndexOrThrow("error_code")
+            val errorMessage = c.getColumnIndexOrThrow("error_message")
+            while (c.moveToNext()) {
+                val isReceived = c.getString(direction) == "received"
+                result += SmsMessage(
+                    id = c.getString(id), message = c.getString(body), sender = c.getString(sender),
+                    recipient = c.getString(recipient), requestedAt = iso(c.getLong(requested)),
+                    receivedAt = time(c.getLong(received)), createdAt = iso(c.getLong(requested)),
+                    status = c.getString(status), errorCode = c.getString(errorCode),
+                    errorMessage = c.getString(errorMessage), direction = if (isReceived) "received" else "sent",
+                    sentAt = time(c.getLong(sent)), deliveredAt = time(c.getLong(delivered)),
+                    failedAt = time(c.getLong(failed))
+                )
+            }
+        }
+        return result
+    }
+
+    @Synchronized fun count(direction: String? = null): Int {
+        val where = direction?.let { "direction = ?" } ?: "1 = 1"
+        val args = direction?.let { arrayOf(it) }
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM $TABLE WHERE $where", args).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    private fun time(value: Long): String? = value.takeIf { it > 0 }?.let(::iso)
+    private fun iso(value: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(Date(value))
+
+    companion object {
+        private const val DB_NAME = "textbee_local_sms.db"
+        private const val DB_VERSION = 1
+        private const val TABLE = "messages"
+        @Volatile private var instance: LocalSmsStore? = null
+        fun get(context: Context): LocalSmsStore = instance ?: synchronized(this) {
+            instance ?: LocalSmsStore(context).also { instance = it }
+        }
+    }
+}

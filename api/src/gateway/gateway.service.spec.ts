@@ -321,6 +321,23 @@ describe('GatewayService', () => {
       expect(created).not.toHaveProperty('installId')
     })
 
+    it('registers a pull-only install without an FCM token', async () => {
+      mockDeviceModel.findOne.mockResolvedValue(null)
+      mockBillingService.getUserLimits.mockResolvedValue({ deviceLimit: -1 })
+      mockDeviceModel.create.mockResolvedValue({ _id: 'device123' })
+
+      await service.registerDevice(
+        { ...mockDeviceInput, fcmToken: undefined, installId: 'pull-install', pullCapable: true },
+        mockUser,
+      )
+
+      const created = mockDeviceModel.create.mock.calls[0][0]
+      expect(created).not.toHaveProperty('fcmToken')
+      expect(created.installId).toBe('pull-install')
+      expect(created.pullInfo).toEqual({ pullCapable: true, lastUpdated: expect.any(Date) })
+      expect(created.configOverrides).toEqual({ pullEnabled: true })
+    })
+
     it('carries the install id through the re-registration of an old device', async () => {
       const oldDevice = { ...mockDevice, fcmToken: 'old-token', enabled: true }
       mockDeviceModel.findOne.mockResolvedValue(oldDevice)

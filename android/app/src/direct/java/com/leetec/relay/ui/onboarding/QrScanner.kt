@@ -1,0 +1,21 @@
+package com.leetec.relay.ui.onboarding
+
+import androidx.activity.ComponentActivity
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+
+object QrScanner {
+    // Registers the scanner. Call before the activity starts. Returns null when this build has none.
+    fun register(activity: ComponentActivity, onScanned: (String) -> Unit): (() -> Unit)? {
+        val launcher = activity.registerForActivityResult(ScanContract()) { result ->
+            result?.contents?.let { onScanned(it.trim()) }
+        }
+        return {
+            launcher.launch(ScanOptions().apply {
+                setPrompt("Scan the Textbee connection QR code")
+                setBeepEnabled(true)
+                setOrientationLocked(false)
+            })
+        }
+    }
+}

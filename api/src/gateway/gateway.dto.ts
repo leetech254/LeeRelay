@@ -285,6 +285,14 @@ export class RegisterDeviceInputDTO {
   installId?: string
 
   @ApiProperty({
+    type: Boolean,
+    required: false,
+    description:
+      'Whether the app can claim queued messages through authenticated polling when push is unavailable.',
+  })
+  pullCapable?: boolean
+
+  @ApiProperty({
     type: String,
     required: false,
     description:
@@ -337,6 +345,7 @@ const DEVICE_WRITABLE_FIELDS = [
   'appVersionName',
   'appVersionCode',
   'simInfo',
+  'pullCapable',
   // Read by the service to record which install holds fcmToken, never $set as is
   'installId',
   // Read by the service to record the app version history, never written as given

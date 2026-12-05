@@ -1,0 +1,64 @@
+package com.leetec.relay;
+
+import android.app.Application;
+import android.util.Log;
+
+import java.util.concurrent.Executors;
+
+import androidx.work.Configuration;
+import androidx.work.WorkManager;
+
+import com.leetec.relay.database.SmsDedupeStore;
+import com.leetec.relay.helpers.Diagnostics;
+import com.leetec.relay.helpers.NetworkDoorbell;
+import com.leetec.relay.helpers.RequestHeaders;
+import com.leetec.relay.helpers.SettingsChangeWatcher;
+
+public class SMSGatewayApplication extends Application implements Configuration.Provider {
+    private static final String TAG = "SMSGatewayApplication";
+    
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Diagnostics.init(this);
+        RequestHeaders.init(this);
+
+        // Initialize WorkManager early to ensure it's ready for background work
+        // This is important for background tasks like heartbeat
+        try {
+            WorkManager.initialize(this, getWorkManagerConfiguration());
+            Log.d(TAG, "WorkManager initialized successfully");
+        } catch (IllegalStateException e) {
+            // WorkManager might already be initialized (e.g., by androidx.startup)
+            // This is fine, we can continue
+            Log.d(TAG, "WorkManager already initialized or will be initialized automatically");
+        }
+
+        // Stamps the first run and deletes the old dedupe store when due; storage is locked before the first unlock
+        try {
+            SmsDedupeStore.forReading(this);
+        } catch (Exception e) {
+            Log.w(TAG, "Old dedupe store not checked: " + e.getMessage());
+        }
+
+        registerActivityLifecycleCallbacks(new SettingsChangeWatcher());
+        NetworkDoorbell.register(this);
+    }
+    
+    private Configuration workManagerConfiguration;
+
+    @Override
+    public synchronized Configuration getWorkManagerConfiguration() {
+        if (workManagerConfiguration == null) {
+            // Own pools of the WorkManager 2.7 size; newer defaults share a few threads that sleeping sends would hold
+            int threads = Math.max(2, Math.min(Runtime.getRuntime().availableProcessors() - 1, 4));
+            workManagerConfiguration = new Configuration.Builder()
+                .setMinimumLoggingLevel(android.util.Log.INFO)
+                .setMaxSchedulerLimit(50)
+                .setExecutor(Executors.newFixedThreadPool(threads))
+                .setTaskExecutor(Executors.newFixedThreadPool(threads))
+                .build();
+        }
+        return workManagerConfiguration;
+    }
+} 

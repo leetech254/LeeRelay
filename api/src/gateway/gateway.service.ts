@@ -347,7 +347,9 @@ export class GatewayService {
 
     const now = new Date()
     const deviceData: any = { ...input, user }
-    // The push token and the install that reported it are stored together
+    const pullCapable = input.pullCapable === true
+    // The push token and the install that reported it are stored together.
+    // Pull-only installs also keep their id so they can claim immediately.
     delete deviceData.installId
     if (input.fcmToken) {
       const pushInstallId = cleanInstallId(input.installId)
@@ -357,8 +359,15 @@ export class GatewayService {
         deviceData.pushInstallId = pushInstallId
       }
     }
+    if (pullCapable) {
+      const installId = cleanInstallId(input.installId)
+      if (installId) deviceData.installId = installId
+      deviceData.pullInfo = { pullCapable: true, lastUpdated: now }
+      if (!input.fcmToken) deviceData.configOverrides = { pullEnabled: true }
+    }
     // set-default is the only writer; there is no ValidationPipe to strip it
     delete deviceData.isDefault
+    delete deviceData.pullCapable
     // The heartbeat is the only writer
     delete deviceData.closedNoticeIds
     // older builds serialize an unset versionCode as 0
@@ -669,6 +678,14 @@ export class GatewayService {
     if (reopen) updateData.enabled = true
     // The push token and the install that reported it are stored together
     delete updateData.installId
+    if (input.pullCapable === true) {
+      const installId = cleanInstallId(input.installId)
+      if (installId) updateData.installId = installId
+      updateData['pullInfo.pullCapable'] = true
+      updateData['pullInfo.lastUpdated'] = now
+      if (!input.fcmToken) updateData['configOverrides.pullEnabled'] = true
+    }
+    delete updateData.pullCapable
     if (input.fcmToken) {
       const pushInstallId = cleanInstallId(input.installId)
       // Written for a build that sends an id. Cleared only when a call with
