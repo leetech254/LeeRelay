@@ -1,5 +1,14 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowRight, BatteryCharging, Download, GitBranch, ShieldCheck, Smartphone, Upload } from 'lucide-react'
+
+export const metadata: Metadata = {
+  title: 'LeeRelay — Android SMS Gateway',
+  description: 'LeeRelay turns an Android phone and SIM into a local-first SMS gateway using Android SmsManager.',
+  alternates: { canonical: '/' },
+  openGraph: { title: 'LeeRelay — Android SMS Gateway', description: 'A local-first Android SMS gateway using your phone, SIM, and Android SmsManager.', url: '/', siteName: 'LeeRelay', type: 'website' },
+  twitter: { card: 'summary_large_image', title: 'LeeRelay — Android SMS Gateway', description: 'A local-first Android SMS gateway using your phone, SIM, and Android SmsManager.' },
+}
 
 const apkUrl = process.env.NEXT_PUBLIC_RELEASE_APK_URL ?? 'https://github.com/leetech254/LeeRelay/releases/download/leerelay-v2.12.0/LeeRelay-v2.12.0-phone-only.apk'
 const version = process.env.NEXT_PUBLIC_RELEASE_VERSION ?? '2.12.0'
